@@ -1,4 +1,4 @@
-import { $, $$, EMOJI, api, debounce, esc, fitViewport, hue, icon, initials, randomId, renderMarkdown, toast, translator } from './lib.js';
+import { $, $$, BASE, EMOJI, api, debounce, esc, fitViewport, here, hue, icon, initials, randomId, renderMarkdown, toast, translator, url as u } from './lib.js';
 import { enablePush, ensureWorker, inApp, installWay, installedApp, needsInstall, promptInstall, pushSupported, refreshPush } from './push.js';
 
 // Chat client for /o/:org. State lives in plain Maps; the DOM is re-rendered
@@ -73,7 +73,7 @@ const isVisible = () => document.visibilityState === 'visible' && document.hasFo
 const SMALL_SPACE = 20;
 
 function setUrl(path) {
-  if (location.pathname !== path) history.pushState({}, '', path);
+  if (here() !== path) history.pushState({}, '', u(path));
 }
 
 function errorText(err) {
@@ -100,7 +100,7 @@ const socket = (() => {
 
   function connect() {
     setConn(attempts ? 'reconnecting' : 'connecting');
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?org=${encodeURIComponent(ORG.slug)}`);
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${BASE}/ws?org=${encodeURIComponent(ORG.slug)}`);
     ws.onopen = () => {
       attempts = 0;
       syncing = true;
@@ -284,7 +284,7 @@ function renderSidebar() {
     const unread = c.unread > 0 && c.id !== state.current;
     const lm = c.last_message;
     const preview = !lm ? '' : lm.kind === 'meeting' ? `📹 ${lm.body}` : lm.kind === 'call_missed' ? `📞 ${t(lm.author_id === ME ? 'callNoAnswer' : 'callMissed')}` : lm.body.replace(/<@([A-Za-z0-9_-]+)>/g, (m, id) => `@${person(id).name}`);
-    return `<li><a class="conv-item${c.id === state.current ? ' active' : ''}${unread ? ' unread' : ''}" href="/o/${esc(ORG.slug)}/c/${esc(c.id)}" data-conv="${esc(c.id)}">
+    return `<li><a class="conv-item${c.id === state.current ? ' active' : ''}${unread ? ' unread' : ''}" href="${BASE}/o/${esc(ORG.slug)}/c/${esc(c.id)}" data-conv="${esc(c.id)}">
       ${convIcon(c)}
       <span class="conv-text"><span class="conv-name">${esc(convName(c))}</span>${preview ? `<span class="conv-preview">${esc(preview.slice(0, 80))}</span>` : ''}</span>
       ${c.notify === 'none' ? icon('bell-off', 'text-body-tertiary') : ''}
@@ -322,7 +322,7 @@ function renderFavicon(n) {
   if (!link) return;
   const label = n > 9 ? '9+' : String(n);
   link.href = !n
-    ? '/favicon.svg'
+    ? u('/favicon.svg')
     : `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#4f46e5"/><path d="M9 10h9a4 4 0 0 1 0 8h-5v4l-4-4v-8Z" fill="#fff"/><circle cx="${label.length > 1 ? 21 : 23}" cy="9" r="${label.length > 1 ? 11 : 9}" fill="#ef4444" stroke="#fff" stroke-width="1.5"/><text x="${label.length > 1 ? 21 : 23}" y="13.2" font-family="Arial,sans-serif" font-size="${label.length > 1 ? 11 : 13}" font-weight="700" fill="#fff" text-anchor="middle">${label}</text></svg>`)}`;
 }
 
@@ -495,7 +495,7 @@ function meetingCard(m) {
       <span class="meeting-ic">${icon(over ? 'phone-off' : meta.call === 'audio' ? 'phone' : 'video')}</span>
       <div class="flex-grow-1 min-w-0"><div class="fw-semibold text-truncate">${esc(meta.title || m.body)}</div>
         <div class="small text-body-secondary">${esc(status)}</div></div>
-      ${over ? '' : `<a class="btn btn-success btn-sm" href="/o/${esc(ORG.slug)}/meet/${esc(meta.meeting_id)}${call}" target="_blank" rel="noopener">${esc(t('joinCall'))}</a>`}
+      ${over ? '' : `<a class="btn btn-success btn-sm" href="${BASE}/o/${esc(ORG.slug)}/meet/${esc(meta.meeting_id)}${call}" target="_blank" rel="noopener">${esc(t('joinCall'))}</a>`}
     </div>
   </div>`;
 }
@@ -551,7 +551,7 @@ function onRing(d) {
   ringing.audio = ringTone();
   navigator.vibrate?.([400, 200, 400]);
   if (!state.pushActive && 'Notification' in window && Notification.permission === 'granted' && !isVisible()) {
-    ringing.notification = new Notification(t('callIncoming', { name }), { body: t(d.kind === 'audio' ? 'incomingAudio' : 'incomingVideo'), tag: `call-${d.meeting_id}`, icon: '/favicon.svg', requireInteraction: true });
+    ringing.notification = new Notification(t('callIncoming', { name }), { body: t(d.kind === 'audio' ? 'incomingAudio' : 'incomingVideo'), tag: `call-${d.meeting_id}`, icon: u('/favicon.svg'), requireInteraction: true });
     ringing.notification.onclick = () => window.focus();
   }
 }
@@ -597,9 +597,9 @@ function ringTone() {
 // the app's window, like a phone call (a new window would open in the
 // browser on desktop); leaving the call comes back to the conversation.
 const IN_APP = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-function openCallTab(url = `/o/${ORG.slug}/calling`) {
+function openCallTab(url = u(`/o/${ORG.slug}/calling`)) {
   if (IN_APP) {
-    if (url !== `/o/${ORG.slug}/calling`) location.href = url;
+    if (url !== u(`/o/${ORG.slug}/calling`)) location.href = url;
     // Same interface as a window: pointed at the room once it exists.
     return { set location(to) { location.href = to; }, close() {} };
   }
@@ -614,7 +614,7 @@ async function answerCall(answer) {
   stopRinging();
   api(`${API}/meetings/${d.meeting_id}/ring`, { method: 'POST', body: { answer } }).catch(() => {});
   // The room's address is known: opened directly (joining also answers).
-  if (answer === 'accept') openCallTab(`/o/${ORG.slug}/meet/${d.meeting_id}?call=${d.kind}`);
+  if (answer === 'accept') openCallTab(u(`/o/${ORG.slug}/meet/${d.meeting_id}?call=${d.kind}`));
 }
 
 document.addEventListener('click', (e) => {
@@ -623,7 +623,7 @@ document.addEventListener('click', (e) => {
 });
 
 function fileHtml(f) {
-  const url = `${API}/files/${encodeURIComponent(f.id)}`;
+  const url = u(`${API}/files/${encodeURIComponent(f.id)}`);
   if (/^image\//.test(f.mime)) return `<a class="msg-image" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(f.name)}" loading="lazy"></a>`;
   return `<a class="file-chip" href="${url}?download=1">${icon('file')}<span class="text-truncate">${esc(f.name)}</span><small>${fmtSize(f.size)}</small>${icon('download')}</a>`;
 }
@@ -828,7 +828,7 @@ function notify(c, m) {
   const n = new Notification(m.kind === 'meeting' ? t('callIncoming', { name: person(m.author_id).name }) : `${person(m.author_id).name} · ${convName(c)}`, {
     body: m.kind === 'meeting' ? m.body : m.body.replace(/<@([A-Za-z0-9_-]+)>/g, (x, id) => `@${person(id).name}`).slice(0, 140),
     tag: c.id,
-    icon: '/favicon.svg',
+    icon: u('/favicon.svg'),
   });
   n.onclick = () => {
     window.focus();
@@ -1016,7 +1016,7 @@ function uploadFile(file, where) {
   state.staged[where].push(entry);
   renderStaged(where);
   const xhr = new XMLHttpRequest();
-  xhr.open('POST', `${API}/files`);
+  xhr.open('POST', u(`${API}/files`));
   xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
   xhr.onload = () => {
     let data = null;
@@ -1444,7 +1444,7 @@ async function profileAction(kind, id) {
     await adopt(conversation);
     if (!w) return;
     const { meeting } = await api(`${API}/meetings`, { method: 'POST', body: { conversation_id: conversation.id, notify_members: false, call: kind } });
-    w.location = `/o/${ORG.slug}/meet/${meeting.id}?call=${kind}`;
+    w.location = u(`/o/${ORG.slug}/meet/${meeting.id}?call=${kind}`);
   } catch (err) {
     w?.close();
     toast(errorText(err), 'danger');
@@ -1631,7 +1631,7 @@ const modals = {
           const body = { title: form.title.value, user_ids: picked(root), guests, duration_min: Number(form.duration.value) };
           if (!form.now.checked) body.scheduled_at = new Date(form.when.value).toISOString();
           const { meeting } = await api(`${API}/meetings`, { method: 'POST', body });
-          if (form.now.checked) window.open(`/o/${ORG.slug}/meet/${meeting.id}`, '_blank', 'noopener');
+          if (form.now.checked) window.open(u(`/o/${ORG.slug}/meet/${meeting.id}`), '_blank', 'noopener');
           if (state.view === 'meetings') renderMeetings();
           toast(t('meetingCreated'), 'success');
         });
@@ -1749,7 +1749,7 @@ async function renderMeetings() {
       <div class="meeting-date text-center"><div class="small text-uppercase">${esc(shortFmt.format(when))}</div><div class="fw-semibold">${esc(timeFmt.format(when))}</div></div>
       <div class="flex-grow-1 min-w-0"><div class="fw-semibold text-truncate">${esc(m.title)} ${badge}</div><small class="text-body-secondary">${esc(t('hostedBy', { name: m.host_name || '—' }))} · ${m.duration_min} min</small></div>
       <div class="d-flex gap-2">
-        ${m.open ? `<a class="btn btn-success btn-sm" href="/o/${esc(ORG.slug)}/meet/${esc(m.id)}" target="_blank" rel="noopener">${icon('video')} ${esc(t('joinCall'))}</a>
+        ${m.open ? `<a class="btn btn-success btn-sm" href="${BASE}/o/${esc(ORG.slug)}/meet/${esc(m.id)}" target="_blank" rel="noopener">${icon('video')} ${esc(t('joinCall'))}</a>
         <button class="btn btn-outline-secondary btn-sm" data-copy="${esc(m.url)}" title="${esc(t('copyLink'))}">${icon('link')}</button>` : ''}
         ${m.can_manage && m.open ? `<button class="btn btn-outline-secondary btn-sm" data-manage="${esc(m.id)}">${icon('settings')}</button>` : ''}
       </div></div></div>`;
@@ -1836,7 +1836,7 @@ async function runSearch(params) {
     (data.messages
       .map((m) => {
         const c = state.conversations.get(m.conversation_id);
-        return `<a class="search-hit card mb-2" href="/o/${esc(ORG.slug)}/c/${esc(m.conversation_id)}" data-conv="${esc(m.conversation_id)}"><div class="card-body py-2">
+        return `<a class="search-hit card mb-2" href="${BASE}/o/${esc(ORG.slug)}/c/${esc(m.conversation_id)}" data-conv="${esc(m.conversation_id)}"><div class="card-body py-2">
           <div class="small text-body-secondary">${esc(convName(c))} · ${esc(person(m.author_id).name)} · ${esc(new Date(m.created_at).toLocaleString())}</div>
           <div>${snippet(m.snippet)}</div></div></a>`;
       })
@@ -1906,7 +1906,7 @@ document.addEventListener('click', async (e) => {
       const w = openCallTab();
       try {
         const { meeting } = await api(`${API}/meetings`, { method: 'POST', body: { conversation_id: c.id, notify_members: false, call: kind } });
-        const url = `/o/${ORG.slug}/meet/${meeting.id}?call=${kind}`;
+        const url = u(`/o/${ORG.slug}/meet/${meeting.id}?call=${kind}`);
         if (w) w.location = url;
         else window.open(url, '_blank', 'noopener');
       } catch (err) {
@@ -2106,7 +2106,7 @@ const resetIdle = debounce(() => {
 for (const ev of ['mousemove', 'keydown', 'focus']) window.addEventListener(ev, resetIdle);
 
 function route() {
-  const m = location.pathname.match(/^\/o\/[^/]+\/(c\/([^/]+)|meetings|people)/);
+  const m = here().match(/^\/o\/[^/]+\/(c\/([^/]+)|meetings|people)/);
   if (m?.[2]) openConversation(decodeURIComponent(m[2]), { push: false });
   else if (m?.[1] === 'meetings') renderMeetings();
   else if (m?.[1] === 'people') renderPeople();

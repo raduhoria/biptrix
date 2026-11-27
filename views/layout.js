@@ -8,6 +8,14 @@ export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
+// The path the app is served under ("" at the root, "/chat" behind a
+// portal); set once by app.js. The browser modules read it from the
+// base-path meta tag.
+let basePath = '';
+export const setBasePath = (value) => {
+  basePath = value || '';
+};
+
 export const icon = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="/img/icons.svg#${name}"/></svg>`;
 
 // JSON for <script type="application/json">: "<" is escaped so the data
@@ -47,6 +55,7 @@ function head(t, title) {
   return `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
+<meta name="base-path" content="${escapeHtml(basePath)}">
 <title>${escapeHtml(title)} · ${escapeHtml(t('app.name'))}</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="manifest" href="/manifest.webmanifest">

@@ -49,6 +49,7 @@ export function chatView({ t, user, org, membership, orgs, config, isOperator })
     <a class="rail-logo" href="/" title="${e('app.name')}">${icon('logo')}</a>
     <div class="rail-orgs">${rail}</div>
     <div class="rail-bottom">
+      ${config?.portal?.url ? `<a class="rail-btn rail-portal" href="/portal" title="${escapeHtml(config.portal.name || config.portal.url)}" aria-label="${escapeHtml(config.portal.name || config.portal.url)}">${icon('chevron-left')}</a>` : ''}
       ${isOperator ? `<a class="rail-btn" href="/platform" title="${e('platform.title')}">${icon('building')}</a>` : ''}
       <button class="rail-btn theme-toggle" type="button" title="${e('nav.theme')}">${icon('moon', 'only-light')}${icon('sun', 'only-dark')}</button>
       <a class="rail-btn" href="/account" title="${e('account.title')}"><span class="avatar avatar-sm">${escapeHtml(initials(user.name))}</span></a>

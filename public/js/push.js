@@ -1,3 +1,6 @@
+// The path the app is served under (views/layout.js, base-path meta tag).
+const ROOT = document.querySelector('meta[name="base-path"]')?.content || '';
+
 // Push notifications on this device: registers the service worker
 // (/sw.js), subscribes with the server's VAPID key and sends the
 // subscription to the server, which binds it to the current session.
@@ -55,7 +58,7 @@ export async function promptInstall() {
 const keyBytes = (key) => Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 
 async function registration() {
-  return (await navigator.serviceWorker.getRegistration('/')) || navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  return (await navigator.serviceWorker.getRegistration(`${ROOT}/`)) || navigator.serviceWorker.register(`${ROOT}/sw.js`, { scope: `${ROOT}/` });
 }
 
 // Registered on every load of the app, not only once notifications are on:
@@ -63,7 +66,7 @@ async function registration() {
 export const ensureWorker = () => 'serviceWorker' in navigator && registration().catch(() => null);
 
 async function send(path, body) {
-  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
+  const res = await fetch(`${ROOT}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
   if (!res.ok) throw new Error(`push ${res.status}`);
 }
 
@@ -97,7 +100,7 @@ export async function refreshPush(key) {
 }
 
 export async function disablePush() {
-  const sub = pushSupported() && (await (await navigator.serviceWorker.getRegistration('/'))?.pushManager.getSubscription());
+  const sub = pushSupported() && (await (await navigator.serviceWorker.getRegistration(`${ROOT}/`))?.pushManager.getSubscription());
   if (!sub) return;
   await send('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
   await sub.unsubscribe();
@@ -108,6 +111,6 @@ for (const btn of document.querySelectorAll('[data-push-enable]')) {
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     const ok = await enablePush(btn.dataset.key).catch(() => false);
-    location.href = `/account?notice=${ok ? 'pushEnabled' : 'pushBlocked'}#push`;
+    location.href = `${ROOT}/account?notice=${ok ? 'pushEnabled' : 'pushBlocked'}#push`;
   });
 }

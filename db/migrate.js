@@ -74,6 +74,10 @@ export const MIGRATIONS = [
       'ALTER TABLE meeting_invitations ADD COLUMN ring_kind TEXT',
     ],
   ],
+  // A session opened from another product's sign-in (core/provision.js)
+  // carries that product's session reference, so signing out there ends
+  // it here too.
+  [10, ['ALTER TABLE sessions ADD COLUMN link TEXT', 'CREATE INDEX IF NOT EXISTS idx_sessions_link ON sessions(link)']],
 ];
 
 export async function runMigrations(db) {

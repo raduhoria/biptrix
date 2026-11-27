@@ -434,3 +434,25 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   version INTEGER PRIMARY KEY,
   applied_at TEXT NOT NULL
 );
+
+-- Provisioning by another product (core/provision.js): its ids for our
+-- organizations and users.
+CREATE TABLE IF NOT EXISTS external_ids (
+  kind TEXT NOT NULL,                       -- org | user
+  external_id TEXT NOT NULL,
+  local_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (kind, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_external_ids_local ON external_ids(kind, local_id);
+
+-- One-time sign-in links issued to that product (GET /sso/:token): the
+-- sha256 of the token, valid for a minute, used once.
+CREATE TABLE IF NOT EXISTS sso_tokens (
+  hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  org_id TEXT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  next TEXT,
+  link TEXT,
+  expires_at TEXT NOT NULL
+);

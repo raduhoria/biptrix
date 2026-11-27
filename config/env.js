@@ -4,14 +4,30 @@ const list = (value) => String(value || '').split(',').map((s) => s.trim()).filt
 
 // loadConfig: reads process.env (already populated by process.loadEnvFile()
 // in server.js) into a plain config object with defaults.
+// "/chat/" → "/chat"; "" or "/" → "" (served from the root).
+export function normalizeBasePath(value) {
+  const clean = String(value || '').trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  if (!/^(\/[A-Za-z0-9._~-]+)+$/.test(clean)) throw new Error(`BASE_PATH must look like /chat, not ${value}`);
+  return clean;
+}
+
 export function loadConfig(env = process.env) {
   const port = Number(env.PORT) || 3000;
+  // Served under a path of another site (for example /chat behind a
+  // portal's proxy) instead of the root of a host. Every link, redirect,
+  // cookie, socket and the installed app's scope then carry it.
+  const basePath = normalizeBasePath(env.BASE_PATH);
+  const origin = (env.APP_URL || `http://localhost:${port}`).replace(/\/+$/, '');
   return {
     port,
+    basePath,
     // Loopback by default; set HOST=0.0.0.0 (or an interface address) to
     // expose the server — normally only nginx should reach it.
     host: env.HOST || '127.0.0.1',
-    appUrl: (env.APP_URL || `http://localhost:${port}`).replace(/\/+$/, ''),
+    // The address of the app itself, with the base path: links in e-mails
+    // and notifications are `${appUrl}/...`.
+    appUrl: basePath && !origin.endsWith(basePath) ? `${origin}${basePath}` : origin,
     trustProxy: env.TRUST_PROXY === '1',
     cookieSecure: env.COOKIE_SECURE === '1',
     // Sessions end this long after their last use (30 days).
@@ -25,6 +41,17 @@ export function loadConfig(env = process.env) {
     appSecretFile: env.APP_SECRET_FILE || './data/.app-secret',
     // Required in ?token= by the first-run /setup page when set.
     setupToken: env.SETUP_TOKEN || '',
+
+    // Run behind another product that owns the accounts (a portal): it
+    // creates organizations and members through /api/provision with this
+    // key (Authorization: Bearer …; at least 32 characters, unset = off) and
+    // signs its users in with one-time links. Sign-in then happens there:
+    // /login sends people to externalLoginUrl (with ?next=), except for the
+    // platform operator's own sign-in (/login?local=1). The portal's name and
+    // address give a way back to it in the app's menu.
+    provisionSecret: env.PROVISION_SECRET && env.PROVISION_SECRET.length >= 32 ? env.PROVISION_SECRET : '',
+    externalLoginUrl: env.EXTERNAL_LOGIN_URL || '',
+    portal: { url: env.PORTAL_URL || '', name: env.PORTAL_NAME || '' },
 
     db: {
       driver: env.DB_DRIVER === 'rqlite' ? 'rqlite' : 'sqlite',

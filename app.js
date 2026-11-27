@@ -21,18 +21,20 @@ import { createMeetings } from './core/meetings.js';
 import { createNotifier } from './core/notify.js';
 import { createOrgs } from './core/orgs.js';
 import { createPolicies } from './core/policies.js';
+import { createProvision } from './core/provision.js';
 import { createRealtime } from './core/realtime.js';
 import { createRouter, decorateResponse, parseCookies } from './core/router.js';
 import { createSecretBox, loadAppSecret } from './core/secrets.js';
 import { createUsers } from './core/users.js';
 import { configureEmails } from './views/emails.js';
-import { messagePage } from './views/layout.js';
+import { messagePage, setBasePath } from './views/layout.js';
 
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerMeetingRoutes } from './routes/meetings.js';
 import { registerPlatformRoutes } from './routes/platform.js';
+import { registerProvisionRoutes } from './routes/provision.js';
 import { registerPushRoutes } from './routes/push.js';
 import { registerStatic } from './routes/static.js';
 
@@ -76,6 +78,7 @@ export async function createApp(config, { quiet = false } = {}) {
     rooms.onEvent(event).catch((err) => console.error('Room chat delivery failed:', err.message));
   };
   await events.start(deliver, (event) => realtime.resetOrg(event.org_id));
+  const provision = createProvision({ db, users, orgs, audit, auth, realtime, config });
 
   // Readiness: the database answers (rqlite: a quorum-backed read).
   async function health() {
@@ -96,15 +99,18 @@ export async function createApp(config, { quiet = false } = {}) {
     res.status(status).send(messagePage({ t, title, message, status: String(status), back: '/' }));
   }
 
-  const router = createRouter({ onError });
+  const base = config.basePath || '';
+  setBasePath(base);
+  const router = createRouter({ onError, base });
   registerStatic(router, path.join(import.meta.dirname, 'public'), { dev: config.dev });
-  const deps = { announcements, push, calls, db, config, loginCodes, auth, users, orgs, policies, events, chat, files, meetings, media, mailer, rooms, realtime, notifier, audit, secretBox, health };
+  const deps = { provision, announcements, push, calls, db, config, loginCodes, auth, users, orgs, policies, events, chat, files, meetings, media, mailer, rooms, realtime, notifier, audit, secretBox, health };
   registerAuthRoutes(router, deps);
   registerChatRoutes(router, deps);
   registerMeetingRoutes(router, deps);
   registerAdminRoutes(router, deps);
   registerPlatformRoutes(router, deps);
   registerPushRoutes(router, deps);
+  registerProvisionRoutes(router, deps);
 
   router.get('/healthz', (req, res) => res.json({ status: 'ok', node: config.nodeId }));
   router.get('/readyz', async (req, res) => {
@@ -117,7 +123,21 @@ export async function createApp(config, { quiet = false } = {}) {
 
   const isAsset = (p) => /^\/(vendor|css|js|img)\/|^\/favicon\.svg$/.test(p);
 
+  // Under a base path, requests arrive with it ("/chat/o/acme") and are
+  // routed without it ("/o/acme"); anything outside it is not ours.
+  function stripBase(req) {
+    if (!base) return true;
+    if (req.url === base || req.url.startsWith(`${base}?`)) req.url = `${base}/${req.url.slice(base.length)}`;
+    if (!req.url.startsWith(`${base}/`)) return false;
+    req.url = req.url.slice(base.length);
+    return true;
+  }
+
   const server = http.createServer(async (req, res) => {
+    if (!stripBase(req)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      return res.end('Not found');
+    }
     req.ip = clientIp(req, config.trustProxy);
     req.secure = config.cookieSecure || isSecure(req, config.trustProxy);
     securityHeaders(res, req.secure);
@@ -129,7 +149,7 @@ export async function createApp(config, { quiet = false } = {}) {
     }
     if (!isAsset(req.url.split('?')[0])) {
       try {
-        await auth.loadUser(req, decorateResponse(res));
+        await auth.loadUser(req, decorateResponse(res, base));
       } catch (err) {
         console.error('Session lookup failed:', err.message);
         res.writeHead(503, { 'Content-Type': 'text/plain', 'Retry-After': '5' });
@@ -139,7 +159,10 @@ export async function createApp(config, { quiet = false } = {}) {
     }
     router.handle(req, res);
   });
-  server.on('upgrade', (req, socket, head) => realtime.handleUpgrade(req, socket, head));
+  server.on('upgrade', (req, socket, head) => {
+    if (!stripBase(req)) return socket.destroy();
+    realtime.handleUpgrade(req, socket, head);
+  });
 
   // Housekeeping: expired sessions/tokens/login codes, the event replay window, orphan
   // uploads, calls past their ringing deadline, message retention per policy (in-call chat included), the file deletion queue, WAL
@@ -148,6 +171,7 @@ export async function createApp(config, { quiet = false } = {}) {
   async function maintenance() {
     try {
       await auth.pruneExpired();
+      await provision.prune();
       await loginCodes.prune();
       await push.prune();
       await calls.sweep();

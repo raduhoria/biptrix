@@ -1,5 +1,12 @@
 // Small shared helpers for the browser modules. No framework.
 
+// The path the app is served under: "" at the root of a host, "/chat"
+// behind a portal (the base-path meta tag, views/layout.js). url() puts it
+// in front of our paths; here() is the current path without it.
+export const BASE = document.querySelector('meta[name="base-path"]')?.content || '';
+export const url = (path) => `${BASE}${path}`;
+export const here = () => (BASE && location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) || '/' : location.pathname);
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -25,7 +32,7 @@ export function fitViewport() {
   fit();
 }
 
-export const icon = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="/img/icons.svg#${name}"/></svg>`;
+export const icon = (name, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="${BASE}/img/icons.svg#${name}"/></svg>`;
 
 export const initials = (name) =>
   String(name || '?')
@@ -53,7 +60,7 @@ export function translator(strings) {
 
 // fetch wrapper for the JSON API: throws { code, message } on errors.
 export async function api(path, { method = 'GET', body, signal } = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(url(path), {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -67,7 +74,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     data = null;
   }
   if (!res.ok) {
-    if (res.status === 401) location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
+    if (res.status === 401) location.href = url(`/login?next=${encodeURIComponent(here())}`);
     throw Object.assign(new Error(data?.error?.message || res.statusText), { code: data?.error?.code || 'internal', status: res.status, details: data?.error?.details });
   }
   return data;

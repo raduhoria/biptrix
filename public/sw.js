@@ -8,8 +8,10 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
-const ICON = '/img/icon-192.png';
-const BADGE = '/img/badge-96.png';
+// The worker lives at <base>/sw.js: its scope is the app's root.
+const ROOT = new URL(self.registration.scope).pathname.replace(/\/$/, '');
+const ICON = `${ROOT}/img/icon-192.png`;
+const BADGE = `${ROOT}/img/badge-96.png`;
 
 async function focusedOn(url) {
   const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });

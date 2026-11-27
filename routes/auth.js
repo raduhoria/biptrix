@@ -17,7 +17,8 @@ export function registerAuthRoutes(router, { auth, users, orgs, mailer, config, 
   const { requireUser } = auth;
 
   router.get('/', async (req, res) => {
-    if (!req.user) return res.redirect((await users.count()) ? '/login' : '/setup');
+    // Behind a portal, people sign in there; the first-run setup is not for them.
+    if (!req.user) return res.redirect(config.externalLoginUrl || (await users.count()) ? '/login' : '/setup');
     const list = await orgs.forUser(req.user.id);
     const isOperator = req.user.platform_role === 'operator';
     if (list.length === 1 && !isOperator) return res.redirect(`/o/${list[0].slug}`);
@@ -63,6 +64,18 @@ export function registerAuthRoutes(router, { auth, users, orgs, mailer, config, 
   // ---------------------------------------------------------------- sign in
   router.get('/login', (req, res) => {
     if (req.user) return res.redirect(safeNext(req.query.next));
+    // Accounts that live in another product sign in there (?local=1: the
+    // platform operator's own sign-in still works here).
+    if (config.externalLoginUrl && !req.query.local) {
+      // A path ("/api/chat/open") stays on the host the person is on (a
+      // portal answering on several domains); a full address is used as is.
+      const relative = config.externalLoginUrl.startsWith('/');
+      const target = new URL(config.externalLoginUrl, 'http://portal.invalid');
+      if (req.query.next) target.searchParams.set('next', safeNext(req.query.next));
+      res.statusCode = 303;
+      res.setHeader('Location', relative ? `${target.pathname}${target.search}` : target.toString());
+      return res.end();
+    }
     const notice = req.query.notice && req.t.has(`notices.${req.query.notice}`) ? req.t(`notices.${req.query.notice}`) : '';
     res.send(loginView({ t: req.t, email: req.query.email || '', next: safeNext(req.query.next, ''), notice }));
   });

@@ -1,6 +1,6 @@
 import { BACKGROUNDS, backgroundSupported, customBackground, processCamera, saveCustomBackground } from './background.js';
 import { createE2ee, e2eeSupported } from './e2ee.js';
-import { $, $$, api, esc, fitViewport, hue, icon, initials, randomId, translator } from './lib.js';
+import { $, $$, BASE, api, esc, fitViewport, hue, icon, initials, randomId, translator, url as u } from './lib.js';
 
 fitViewport();
 
@@ -226,7 +226,7 @@ function renderBackgrounds() {
   const html = BACKGROUNDS.filter((b) => b.id !== 'custom' || custom)
     .map((b) => {
       const label = t(`meet.bg.${b.id}`);
-      const look = b.thumb ? `<img src="${esc(b.thumb)}" alt="" loading="lazy">` : b.id === 'custom' ? `<img src="${esc(custom)}" alt="">` : b.blur ? `<span class="bg-blur" data-strength="${b.blur > 10 ? 'strong' : 'light'}"><img src="/img/backgrounds/home-thumb.jpg" alt="">${icon('user')}</span>` : icon('x');
+      const look = b.thumb ? `<img src="${esc(b.thumb)}" alt="" loading="lazy">` : b.id === 'custom' ? `<img src="${esc(custom)}" alt="">` : b.blur ? `<span class="bg-blur" data-strength="${b.blur > 10 ? 'strong' : 'light'}"><img src="${BASE}/img/backgrounds/home-thumb.jpg" alt="">${icon('user')}</span>` : icon('x');
       return `<button type="button" class="bg-opt${state.bg === b.id ? ' active' : ''}${state.bg === b.id && state.bgBusy ? ' busy' : ''}" data-bg="${esc(b.id)}" title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${state.bg === b.id}">${look}</button>`;
     })
     .join('');
@@ -274,8 +274,8 @@ async function noiseFilter(raw) {
       ctx = new AudioContext({ latencyHint: 'interactive' });
       source = ctx.createMediaStreamSource(new MediaStream([raw]));
     }
-    noiseWasm ||= await (await fetch('/vendor/rnnoise/rnnoise.wasm')).arrayBuffer();
-    await ctx.audioWorklet.addModule('/js/noise-worklet.js');
+    noiseWasm ||= await (await fetch(u('/vendor/rnnoise/rnnoise.wasm'))).arrayBuffer();
+    await ctx.audioWorklet.addModule(u('/js/noise-worklet.js'));
     const node = new AudioWorkletNode(ctx, 'rnnoise', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { wasm: noiseWasm, rate: ctx.sampleRate } });
     const dest = ctx.createMediaStreamDestination();
     source.connect(node).connect(dest);
@@ -427,7 +427,7 @@ function setToggle(btn, on, name) {
 // ----------------------------------------------------------------- signaling
 
 function connect() {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/meeting?id=${encodeURIComponent(boot.meeting.id)}`);
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${BASE}/ws/meeting?id=${encodeURIComponent(boot.meeting.id)}`);
   state.ws = ws;
   ws.onopen = () => sendJoin();
   ws.onmessage = (e) => {
@@ -756,7 +756,7 @@ function renderChat(scroll = false) {
   const box = $('#chat-list');
   const atBottom = scroll || box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const time = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  const files = (m) => (m.attachments || []).map((a) => `<div><a href="/api/o/${esc(boot.org.slug)}/files/${esc(a.id)}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a></div>`).join('');
+  const files = (m) => (m.attachments || []).map((a) => `<div><a href="${BASE}/api/o/${esc(boot.org.slug)}/files/${esc(a.id)}" target="_blank" rel="noopener">📎 ${esc(a.name)}</a></div>`).join('');
   const row = (m, pending = false) => {
     const mine = pending || isMine(m);
     return `<div class="meet-msg${mine ? ' mine' : ''}${pending ? ' pending' : ''}">
@@ -1628,7 +1628,7 @@ function onLobby(waiting, requests = state.requests || []) {
     $('#meet-panel').hidden = false;
     $('#meet-panel').dataset.tab = 'people';
     if (document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification(t('meet.someoneWaiting'), { body: (waiting.at(-1)?.name || requests.at(-1)?.email) ?? '', icon: '/favicon.svg' });
+      new Notification(t('meet.someoneWaiting'), { body: (waiting.at(-1)?.name || requests.at(-1)?.email) ?? '', icon: u('/favicon.svg') });
     }
   }
 }

@@ -1,10 +1,12 @@
 import en from '../locales/en.js';
 import ro from '../locales/ro.js';
 import es from '../locales/es.js';
+import de from '../locales/de.js';
+import fr from '../locales/fr.js';
 
 // UI translations, nested objects looked up by dot path ("chat.send"). A key
-// missing in ro.js or es.js falls back to English, then to the key itself.
-const DICTIONARIES = { en, ro, es };
+// missing in ro.js, es.js, de.js or fr.js falls back to English, then to the key itself.
+const DICTIONARIES = { en, ro, es, de, fr };
 export const LOCALES = Object.keys(DICTIONARIES);
 export const DEFAULT_LOCALE = 'en';
 export const LOCALE_COOKIE = 'lang';
@@ -22,7 +24,7 @@ export function resolveLocale(cookies) {
 }
 
 // Intl locale for dates and times.
-export const INTL_LOCALE = { en: 'en-GB', ro: 'ro-RO', es: 'es-ES' };
+export const INTL_LOCALE = { en: 'en-GB', ro: 'ro-RO', es: 'es-ES', de: 'de-DE', fr: 'fr-FR' };
 
 const lookup = (dict, key) => key.split('.').reduce((node, part) => (node == null ? undefined : node[part]), dict);
 

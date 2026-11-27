@@ -8,7 +8,8 @@
 // once a second in a background tab (while presenting another tab, say),
 // a worker's do not.
 
-const BASE = '/vendor/mediapipe';
+const BASE = `${document.querySelector('meta[name="base-path"]')?.content || ''}/vendor/mediapipe`;
+const ROOT = document.querySelector('meta[name="base-path"]')?.content || '';
 const FPS = 24;
 
 // The choices: none, two blurs, the bundled pictures, the user's own.
@@ -16,7 +17,7 @@ export const BACKGROUNDS = [
   { id: 'none' },
   { id: 'blur-light', blur: 8 },
   { id: 'blur', blur: 20 },
-  ...['office', 'home', 'studio', 'city', 'mountains', 'beach', 'aurora', 'abstract'].map((id) => ({ id, src: `/img/backgrounds/${id}.jpg`, thumb: `/img/backgrounds/${id}-thumb.jpg` })),
+  ...['office', 'home', 'studio', 'city', 'mountains', 'beach', 'aurora', 'abstract'].map((id) => ({ id, src: `${ROOT}/img/backgrounds/${id}.jpg`, thumb: `${ROOT}/img/backgrounds/${id}-thumb.jpg` })),
   { id: 'custom' },
 ];
 
@@ -362,7 +363,7 @@ export async function processCamera(raw, id) {
     drawFreeAt = drawStart + 2 * (performance.now() - drawStart);
   }
 
-  const ticker = new Worker('/js/ticker-worker.js');
+  const ticker = new Worker(`${ROOT}/js/ticker-worker.js`);
   ticker.onmessage = () => {
     try {
       frame();

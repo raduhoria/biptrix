@@ -7,22 +7,24 @@ import { readJson } from '../core/router.js';
 // iPhone for notifications at all), and a device's (un)subscription.
 export function registerPushRoutes(router, { auth, push, config }) {
   const swFile = path.join(import.meta.dirname, '..', 'public', 'sw.js');
+  // Under a base path the installed app is that path, not the whole host.
+  const base = config.basePath || '';
   let sw = null;
 
   router.get('/sw.js', async (req, res) => {
     sw ||= await readFile(swFile);
     // Always revalidated: a new release must reach installed devices.
     res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Service-Worker-Allowed', '/');
+    res.setHeader('Service-Worker-Allowed', `${base}/`);
     res.type('text/javascript; charset=utf-8').send(config.dev ? await readFile(swFile) : sw);
   });
 
   const manifest = JSON.stringify({
-    id: '/',
+    id: `${base}/`,
     name: 'BipTrix',
     short_name: 'BipTrix',
-    start_url: '/',
-    scope: '/',
+    start_url: `${base}/`,
+    scope: `${base}/`,
     display: 'standalone',
     // Links to the app (a call answered from a notification) open in the
     // installed app where the browser supports it.
@@ -34,9 +36,9 @@ export function registerPushRoutes(router, { auth, push, config }) {
     background_color: '#111318',
     theme_color: '#4f46e5',
     icons: [
-      { src: '/img/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { src: '/img/icon-512.png', sizes: '512x512', type: 'image/png' },
-      { src: '/img/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: `${base}/img/icon-192.png`, sizes: '192x192', type: 'image/png' },
+      { src: `${base}/img/icon-512.png`, sizes: '512x512', type: 'image/png' },
+      { src: `${base}/img/icon-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   });
   router.get('/manifest.webmanifest', (req, res) => {

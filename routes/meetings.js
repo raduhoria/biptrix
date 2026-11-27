@@ -12,8 +12,10 @@ const GUEST_COOKIE = 'gsid';
 // Meetings (spec §8–9): member pages and API under /o/:org, the external
 // guest flow under /join/:token (invitation link → e-mail OTP → guest
 // session) and the guest room at /meet/:id.
-export function registerMeetingRoutes(router, { auth, orgs, chat, meetings, rooms, calls, mailer, config, db, users }) {
-  const member = [auth.requireUser, orgs.requireOrg];
+// The e-mails of a meeting: each guest's own link (with the code step
+// when the policy asks for it), and members told about it. Also used by
+// provisioning (routes/provision.js).
+export function meetingMail({ mailer, config, users }) {
   const whenText = (t, m) => new Date(m.scheduled_at).toLocaleString(INTL_LOCALE[t.locale] || 'en-GB', { dateStyle: 'full', timeStyle: 'short', timeZone: 'Europe/Bucharest' }) + ' (Europe/Bucharest)';
 
   function sendGuestInvites(t, org, meeting, inviter, tokens) {
@@ -34,6 +36,12 @@ export function registerMeetingRoutes(router, { auth, orgs, chat, meetings, room
       mailer.queue({ to: u.email, sender: orgSender(org), ...memberMeetingEmail({ t, org: org.name, inviter: inviter.name, title: meeting.title, when: whenText(t, meeting), url: `${config.appUrl}/o/${org.slug}/meet/${meeting.id}` }) });
     }
   }
+  return { whenText, sendGuestInvites, sendMemberInvites };
+}
+
+export function registerMeetingRoutes(router, { auth, orgs, chat, meetings, rooms, calls, mailer, config, db, users }) {
+  const member = [auth.requireUser, orgs.requireOrg];
+  const { whenText, sendGuestInvites, sendMemberInvites } = meetingMail({ mailer, config, users });
 
   const meetingJson = async (m, req) => ({
     ...m,

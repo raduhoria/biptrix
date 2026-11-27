@@ -19,7 +19,12 @@ export function createAuth({ db, users, config, secretBox }) {
   const revoked = (hashes) => {
     if (hashes.length) for (const fn of revokeListeners) fn(hashes);
   };
-  const cookieName = (secure) => (secure ? '__Host-sid' : 'sid');
+  // At the root of a host: __Host-sid (bound to the host, path /). Under a
+  // base path, behind a portal that has its own session cookie on the same
+  // host: a name of its own, and __Secure- (a __Host- cookie must have
+  // Path=/), so neither app ever reads the other's.
+  const own = config.basePath ? 'btx_sid' : 'sid';
+  const cookieName = (secure) => (config.basePath ? (secure ? `__Secure-${own}` : own) : secure ? '__Host-sid' : 'sid');
 
   async function hashPassword(password) {
     const salt = randomBytes(16);
@@ -79,13 +84,13 @@ export function createAuth({ db, users, config, secretBox }) {
   // `passwordHash`: the session is only created if that is still the
   // account's password (a reset or change that finished after the check
   // wins). Returns whether it was created.
-  async function createSession(res, req, userId, { mfaOk = false, passwordHash } = {}) {
+  async function createSession(res, req, userId, { mfaOk = false, passwordHash, link = null } = {}) {
     const token = newToken();
     const at = nowIso();
     const guard = passwordHash === undefined ? '1' : "EXISTS (SELECT 1 FROM users WHERE id = ? AND password_hash = ? AND status = 'active')";
     const { changes } = await db.run(
-      `INSERT INTO sessions (id_hash, user_id, mfa_ok, ip, user_agent, created_at, last_seen_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
-      [sha256(token), userId, mfaOk ? 1 : 0, req.ip, String(req.headers['user-agent'] || '').slice(0, 200), at, at, isoIn(config.sessionTtlHours * 3600_000), ...(passwordHash === undefined ? [] : [userId, passwordHash])]
+      `INSERT INTO sessions (id_hash, user_id, mfa_ok, ip, user_agent, created_at, last_seen_at, expires_at, link) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+      [sha256(token), userId, mfaOk ? 1 : 0, req.ip, String(req.headers['user-agent'] || '').slice(0, 200), at, at, isoIn(config.sessionTtlHours * 3600_000), link, ...(passwordHash === undefined ? [] : [userId, passwordHash])]
     );
     if (!changes) return false;
     res.cookie(cookieName(req.secure), token, { secure: req.secure, maxAgeSeconds: config.sessionTtlHours * 3600, sameSite: 'Lax' });
@@ -93,6 +98,7 @@ export function createAuth({ db, users, config, secretBox }) {
   }
 
   function readToken(req) {
+    if (config.basePath) return req.cookies[`__Secure-${own}`] || req.cookies[own] || '';
     return req.cookies['__Host-sid'] || req.cookies.sid || '';
   }
 
@@ -129,6 +135,15 @@ export function createAuth({ db, users, config, secretBox }) {
       revoked([sha256(token)]);
     }
     res.cookie(cookieName(req.secure), '', { secure: req.secure, maxAgeSeconds: 0 });
+  }
+
+  // Sessions opened from another product's session (provisioning), ended
+  // when that one ends.
+  async function destroyLinkedSessions(link) {
+    const rows = await db.all('SELECT id_hash FROM sessions WHERE link = ?', [link]);
+    await db.run('DELETE FROM sessions WHERE link = ?', [link]);
+    revoked(rows.map((r) => r.id_hash));
+    return rows.length;
   }
 
   async function destroyUserSessions(userId, exceptHash = '') {
@@ -192,6 +207,7 @@ export function createAuth({ db, users, config, secretBox }) {
   }
 
   return {
+    destroyLinkedSessions,
     hashPassword,
     verifyPassword,
     validatePassword,

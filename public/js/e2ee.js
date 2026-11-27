@@ -38,7 +38,7 @@ const EMOJI = [...'🐶🐱🦊🐻🐼🐨🐯🦁🐮🐷🐸🐵🐔🐧🦆�
 
 export const e2eeSupported = () => typeof window.RTCRtpScriptTransform === 'function' && !!window.crypto?.subtle;
 
-export function createE2ee({ signal, onChange, worker = new Worker('/js/e2ee-worker.js', { type: 'module', name: 'e2ee' }) }) {
+export function createE2ee({ signal, onChange, worker = new Worker(new URL('./e2ee-worker.js', import.meta.url), { type: 'module', name: 'e2ee' }) }) {
   const attached = new WeakSet();
   // id → { pub, tag, wrapKey, hasKey (theirs, current), acked: Set of our
   // key indexes they confirmed, since: our key generation when they

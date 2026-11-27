@@ -38,7 +38,20 @@ export function parseCookies(header) {
   return out;
 }
 
-export function decorateResponse(res) {
+// HTML from our views writes links from the root ("/o/acme"); under a
+// base path they get it in front. Only attributes that hold a URL, only
+// paths starting with one slash.
+export function withBasePath(html, base) {
+  if (!base) return html;
+  return html.replace(/(\s(?:href|src|action|formaction|poster)=["'])\/(?!\/)/g, `$1${base}/`);
+}
+
+// A path of ours ("/login?next=…") as the browser must see it.
+export const underBase = (location, base) => (base && typeof location === 'string' && location.startsWith('/') && !location.startsWith('//') ? `${base}${location}` : location);
+
+export function decorateResponse(res, base = '') {
+  if (res.decorated) return res;
+  res.decorated = true;
   res.status = (code) => {
     res.statusCode = code;
     return res;
@@ -49,7 +62,7 @@ export function decorateResponse(res) {
   };
   res.send = (body) => {
     if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', typeof body === 'string' ? 'text/html; charset=utf-8' : 'application/octet-stream');
-    res.end(body);
+    res.end(typeof body === 'string' && base && /^text\/html/.test(res.getHeader('Content-Type')) ? withBasePath(body, base) : body);
   };
   res.json = (obj) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -58,11 +71,11 @@ export function decorateResponse(res) {
   };
   res.redirect = (location, code = 303) => {
     res.statusCode = code;
-    res.setHeader('Location', location);
+    res.setHeader('Location', underBase(location, base));
     res.end();
   };
   res.cookie = (name, value, opts = {}) => {
-    const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${opts.path || '/'}`];
+    const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${opts.path || base || '/'}`];
     if (opts.maxAgeSeconds !== undefined) parts.push(`Max-Age=${opts.maxAgeSeconds}`);
     if (opts.httpOnly !== false) parts.push('HttpOnly');
     parts.push(`SameSite=${opts.sameSite || 'Lax'}`);
@@ -74,7 +87,7 @@ export function decorateResponse(res) {
   return res;
 }
 
-export function createRouter({ onError }) {
+export function createRouter({ onError, base = '' }) {
   const routes = { GET: [], POST: [], PUT: [], DELETE: [] };
 
   function add(method, pathTemplate, handlers) {
@@ -97,7 +110,7 @@ export function createRouter({ onError }) {
   }
 
   function handle(req, res) {
-    decorateResponse(res);
+    decorateResponse(res, base);
     let url;
     try {
       url = new URL(req.url, 'http://localhost');

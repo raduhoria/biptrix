@@ -170,6 +170,37 @@ parameter (consistent hash).
 - Cost (Oct 2026): SFU and TURN are $0.05/GB of egress, with the first
   1,000 GB/month free, shared between the two services.
 
+## Running behind a portal
+
+BipTrix can be one service of a larger product that owns the accounts (a
+portal selling chat and meetings with mail, files…). Nothing of it is
+specific to one portal:
+
+- **Under a path.** `BASE_PATH=/chat` serves the whole app under that path
+  (behind the portal's reverse proxy, on the portal's own host): links,
+  redirects, the session cookie, the WebSocket, the service worker and the
+  installed app all carry it. `APP_URL` is then the address with the path.
+- **Accounts from the portal.** With `PROVISION_SECRET` (32+ characters) the
+  portal calls `/api/provision` server to server (`Authorization: Bearer …`):
+  organizations and members by the portal's own ids, idempotent
+  (`PUT /api/provision/orgs/:org`, `PUT …/members/:user`, `DELETE` for
+  both); a suspended member is disabled here at once.
+- **No second password.** `POST …/members/:user/sign-in` gives a one-time
+  link valid for a minute (`/sso/:token`); the session it opens can carry the
+  portal's session reference (`link`), and `POST /api/provision/sessions/revoke`
+  ends it when the person signs out of the portal. `EXTERNAL_LOGIN_URL` sends
+  `/login` to the portal's sign-in (a path stays on the visitor's host);
+  `/login?local=1` is still the platform operator's own.
+- **Meetings from a calendar.** `POST …/members/:user/meetings` makes a meeting
+  hosted by that member (colleagues may join, guests get their own link by
+  e-mail), `PUT/DELETE /api/provision/orgs/:org/meetings/:id` move and cancel
+  it.
+- **The way back.** `PORTAL_URL` and `PORTAL_NAME` add a button to the
+  portal at the bottom of the left rail (`/portal`).
+
+Routes and payloads: `routes/provision.js`; behaviour: `core/provision.js`;
+tests: `tests/provision.test.js`, `tests/base-path.test.js`.
+
 ## Privacy
 
 - Messages, files and backups live only on our server (SQLite and `files/`

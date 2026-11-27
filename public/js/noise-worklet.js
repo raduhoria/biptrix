@@ -8,7 +8,7 @@
 // so there the context runs at the microphone's rate (processorOptions.rate)
 // and the samples are resampled to 48 kHz for RNNoise and back (linear
 // interpolation: speech sits far below either Nyquist frequency).
-import createRNNWasmModule from '/vendor/rnnoise/rnnoise.js';
+import createRNNWasmModule from '../vendor/rnnoise/rnnoise.js';
 
 const FRAME = 480;
 const SCALE = 32768; // RNNoise expects 16-bit sample values
