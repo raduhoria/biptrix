@@ -45,6 +45,18 @@ describe('provisioning by another product', () => {
     assert.equal((await call('PUT', '/api/provision/orgs/company-1/members/user-x', { email: 'nu-e-adresa' })).status, 400);
   });
 
+  test('an account that signs in on its own here is not taken over', async () => {
+    await app.user(null, { email: 'are-parola@demo.example' });
+    const op = await app.user(null, { email: 'operator@demo.example' });
+    await app.db.run("UPDATE users SET platform_role = 'operator', password_hash = NULL WHERE id = ?", [op.id]);
+    for (const email of ['are-parola@demo.example', 'operator@demo.example']) {
+      const res = await call('PUT', '/api/provision/orgs/company-1/members/user-taken', { email });
+      assert.equal(res.status, 409);
+      assert.equal(res.data.error.details.reason, 'account_exists');
+    }
+    assert.equal(await app.db.get("SELECT 1 AS ok FROM external_ids WHERE external_id = 'user-taken'"), undefined);
+  });
+
   test('a one-time sign-in link, bound to the portal session; signing out there ends it here', async () => {
     const { data } = await call('POST', '/api/provision/orgs/company-1/members/user-ana/sign-in', { link: 'portal-session-1' });
     assert.match(data.path, /^\/sso\//);

@@ -102,9 +102,16 @@ export function createProvision({ db, users, orgs, audit, auth, realtime, config
 
     let id = await localId('user', userExt);
     if (!id) {
-      // An account with this address already here (made before the
-      // provisioning, or by an invitation) is the same person: linked.
+      // An account with this address already here and never used (made by
+      // an invitation not yet accepted) is the same person: linked. One
+      // that signs in on its own (a password, two-step sign-in) or the
+      // platform operator is not: the portal's sign-in links would open it
+      // without either, and deleting the portal's organization would delete it.
       const existing = await users.byEmail(email);
+      if (existing) {
+        const own = await users.credentials(existing.id);
+        if (existing.platform_role === 'operator' || own?.password_hash || own?.totp_secret) throw appError('conflict', 'An account with this e-mail already exists here', { field: 'email', reason: 'account_exists' });
+      }
       const created = existing ? null : users.insertStatement({ email, name, locale });
       const userId = existing?.id || created.id;
       try {

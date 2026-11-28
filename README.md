@@ -59,7 +59,7 @@ to the console.
 | Policies | Per organization and versioned: external invitations on/off, who may invite, allowed/blocked domains, OTP, lobby, guest screen share, daily limits, duration, participants, file size, retention, e-mail notifications. |
 | Administration | Organization console: members and invitations, roles, revocation (closes sockets), Spaces (archive), announcements, policies, audit. Usable on phones: the sections wrap, tables become stacked cards. Operator console: tenants (create, suspend, limits), accounts (disable), health, platform audit. The operator has no access to tenant content. |
 | Mobile | Installable app (PWA: web app manifest `/manifest.webmanifest` with `display: standalone` and `handle_links`, service worker `/sw.js` for push and the icon count, registered on every load; in the installed app a call takes over the app window). In the browser the sidebar offers to install it until it is: the browser's own dialog where there is one (Chrome, Edge, Samsung Internet), otherwise the steps for that browser (iPhone/iPad, Firefox and others on Android, Safari on the Mac: Add to Dock); not when it is already installed (`related_applications`). Notifications are offered there too, and asked on the first click that opens something or sends a message; "Later" only snoozes either (a day for notifications, a few for the install). The on-screen keyboard never pushes the page off screen: Android shrinks it (`interactive-widget=resizes-content`), and full-screen pages (chat, call) size themselves from the visible height (`lib.js` `fitViewport`, also for iOS Safari and Android phones whose `100dvh` includes the gesture bar). No `viewport-fit=cover`, so pages stay clear of the system bars. Message lists read at the bottom stay there when they resize; Send does not take the focus, so the keyboard stays open. |
-| Languages | English (default), Romanian, Spanish; chosen per user on the account page. |
+| Languages | English (default), Romanian, Spanish, German, French; chosen per user on the account page. |
 | Operations | `/healthz`, `/readyz`. Usage counters per tenant and month. Maintenance every 10 minutes: expired sessions, the 7-day event window, orphan uploads, retention, WAL checkpoint; collaborator expiry every minute. |
 
 ## Architecture
@@ -77,7 +77,7 @@ routes/              auth, chat (API), meetings (+ guest flow), admin, platform,
 views/               pages and e-mails (template literals)
 public/js            chat.js, meeting.js, lib.js, push.js, console.js, theme.js, noise-worklet.js
 public/sw.js         service worker: push notifications, app icon count (no offline cache)
-locales/             en (default), ro, es
+locales/             en (default), ro, es, de, fr
 ```
 
 **Data.** The DB interface is `get / all / run / batch`, with `?` parameters.
@@ -185,6 +185,10 @@ specific to one portal:
   organizations and members by the portal's own ids, idempotent
   (`PUT /api/provision/orgs/:org`, `PUT …/members/:user`, `DELETE` for
   both); a suspended member is disabled here at once.
+  An address that already has an account here is linked only if that
+  account was never used (an invitation not yet accepted); one with a
+  password or two-step sign-in, or the platform operator, is refused
+  (`409`, `account_exists`), so the portal's sign-in links cannot open it.
 - **No second password.** `POST …/members/:user/sign-in` gives a one-time
   link valid for a minute (`/sso/:token`); the session it opens can carry the
   portal's session reference (`link`), and `POST /api/provision/sessions/revoke`
