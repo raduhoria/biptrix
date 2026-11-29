@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { createStorage } from './storage.js';
+import { createStorageHook } from './storage-hook.js';
 import { appError, newId, nowIso } from './util.js';
 
 // MIME allowlist by extension; the stored type comes from this table, never
@@ -44,6 +45,7 @@ export function createFiles({ db, config, policies }) {
   const root = path.resolve(config.filesDir);
   const tmpDir = path.join(root, '.tmp');
   const storage = createStorage(config);
+  const hook = createStorageHook({ db, config });
 
   function avScan(file) {
     if (!config.avScanCmd) return Promise.resolve();
@@ -73,9 +75,13 @@ export function createFiles({ db, config, policies }) {
     // The quota is enforced on the bytes actually received (Content-Length
     // may be absent or wrong), against what is stored plus uploads already
     // running here; the final insert re-checks it atomically in the DB.
+    // An organization whose space is counted by the portal has no quota of
+    // its own here: the portal is asked once the size is known.
+    const hooked = Boolean(await hook.externalId(org.id));
     const quota = org.storage_quota_mb * 1048576;
-    const room = quota - (await storageUsed(org.id)) - (inFlight.get(org.id) || 0);
+    const room = hooked ? Infinity : quota - (await storageUsed(org.id)) - (inFlight.get(org.id) || 0);
     if (room <= 0 || declared > room) throw appError('quota_exceeded', 'Storage quota reached', { reason: 'storage' });
+    let reservation = null;
 
     const id = newId();
     const key = `${org.id}/${id}`;
@@ -110,11 +116,12 @@ export function createFiles({ db, config, policies }) {
       if (magic && !magic.every((b, i) => head[i] === b)) throw appError('invalid', 'File content does not match its type', { reason: 'type' });
       await avScan(temp);
       const sha256 = hash.digest('hex');
+      if (hooked) ({ reservation } = await hook.reserve(org.id, size));
       // Atomic quota check across nodes: the row is only inserted if it
       // still fits; otherwise the upload is refused.
-      const fits = `(SELECT COALESCE(SUM(size), 0) FROM attachments WHERE org_id = ?) + ? <= (SELECT storage_quota_mb * 1048576 FROM organizations WHERE id = ?)`;
+      const fits = hooked ? '(? = ? AND ? > 0)' : `(SELECT COALESCE(SUM(size), 0) FROM attachments WHERE org_id = ?) + ? <= (SELECT storage_quota_mb * 1048576 FROM organizations WHERE id = ?)`;
       const [inserted] = await db.batch([
-        [`INSERT INTO attachments (id, org_id, uploader_id, name, mime, size, sha256, storage_key, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${fits}`, [id, org.id, user.id, name, mime, size, sha256, key, nowIso(), org.id, size, org.id]],
+        [`INSERT INTO attachments (id, org_id, uploader_id, name, mime, size, sha256, storage_key, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${fits}`, [id, org.id, user.id, name, mime, size, sha256, key, nowIso(), ...(hooked ? [org.id, org.id, size] : [org.id, size, org.id])]],
         [
           `INSERT INTO usage_counters (org_id, period, metric, value) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM attachments WHERE id = ?)
            ON CONFLICT(org_id, period, metric) DO UPDATE SET value = value + excluded.value`,
@@ -133,6 +140,9 @@ export function createFiles({ db, config, policies }) {
       throw err;
     } finally {
       reserve(-size);
+      // The portal is told the new total (and may drop the reservation), also
+      // when the upload failed after it had kept space aside.
+      if (hooked) await hook.report(org.id, reservation);
     }
     return { id, name, mime, size };
   }
@@ -178,12 +188,16 @@ export function createFiles({ db, config, policies }) {
   // reason than "already gone" stays queued for the next run.
   async function processDeletions() {
     const rows = await db.all('SELECT storage_key FROM file_deletions ORDER BY created_at LIMIT 1000');
+    const orgs = new Set();
     for (const { storage_key: key } of rows) {
       if (!(await storage.remove(key))) continue;
       await db.run('DELETE FROM file_deletions WHERE storage_key = ?', [key]);
+      orgs.add(String(key).split('/')[0]);
     }
+    // Space given back: the portal hears the organizations' new totals.
+    for (const orgId of orgs) await hook.report(orgId);
     return rows.length;
   }
 
-  return { upload, send, storageUsed, pruneOrphans, processDeletions };
+  return { upload, send, storageUsed, pruneOrphans, processDeletions, reportStorage: hook.reportAll };
 }

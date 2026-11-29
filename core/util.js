@@ -28,7 +28,7 @@ export const emailDomain = (email) => canonicalEmail(email).split('@')[1] || '';
 
 // Standard error codes (spec §14): unauthorized, forbidden, not_found,
 // expired, rate_limited, stale_version, invalid, conflict, quota_exceeded.
-const STATUS = { unauthorized: 401, forbidden: 403, not_found: 404, expired: 410, rate_limited: 429, stale_version: 409, conflict: 409, invalid: 400, quota_exceeded: 403, policy_denied: 403, db_unavailable: 503 };
+const STATUS = { unauthorized: 401, forbidden: 403, not_found: 404, expired: 410, rate_limited: 429, stale_version: 409, conflict: 409, invalid: 400, quota_exceeded: 403, policy_denied: 403, db_unavailable: 503, unavailable: 503 };
 
 export function appError(code, message = code, details) {
   return Object.assign(new Error(message), { code, status: STATUS[code] || 400, details, expose: true });

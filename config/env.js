@@ -64,6 +64,8 @@ export function loadConfig(env = process.env) {
     nodeId: env.NODE_ID || randomBytes(4).toString('hex'),
     cluster: env.CLUSTER === '1' || env.DB_DRIVER === 'rqlite',
 
+    // Space counted by the portal the installation runs behind (core/storage-hook.js).
+    storageHookUrl: env.STORAGE_HOOK_URL || '',
     filesDir: env.FILES_DIR || './data/files',
     // Where attachment bytes are kept: under FILES_DIR on this node, or in an
     // S3-compatible bucket shared by every node (core/storage.js). Uploads in

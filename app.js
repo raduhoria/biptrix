@@ -193,6 +193,7 @@ export async function createApp(config, { quiet = false } = {}) {
         ]);
       }
       await files.processDeletions();
+      await files.reportStorage();
       await db.checkpoint();
     } catch (err) {
       console.error('Maintenance failed:', err.message);
