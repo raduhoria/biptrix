@@ -195,9 +195,28 @@ export function createProvision({ db, users, orgs, audit, auth, realtime, config
     return { org, user, role: membership.role };
   }
 
+  // The attachments a member can see (in conversations they belong to),
+  // newest first: what the portal shows among the user's files.
+  async function memberFiles(orgExt, userExt, { limit = 500 } = {}) {
+    const { org, user } = await memberFor(orgExt, userExt);
+    return db.all(
+      `SELECT a.id, a.name, a.mime, a.size, a.created_at AS createdAt, a.conversation_id AS conversationId, c.type AS conversationType,
+              COALESCE(c.name, (SELECT group_concat(u2.name, ', ') FROM conversation_members m2 JOIN users u2 ON u2.id = m2.user_id
+                                WHERE m2.conversation_id = c.id AND m2.user_id != ?)) AS conversation,
+              up.name AS uploader
+       FROM attachments a
+       JOIN messages m ON m.id = a.message_id AND m.deleted_at IS NULL
+       JOIN conversations c ON c.id = a.conversation_id
+       JOIN conversation_members cm ON cm.conversation_id = a.conversation_id AND cm.user_id = ?
+       LEFT JOIN users up ON up.id = a.uploader_id
+       WHERE a.org_id = ? ORDER BY a.created_at DESC, a.id LIMIT ?`,
+      [user.id, user.id, org.id, Math.min(1000, Math.max(1, Number(limit) || 500))]
+    );
+  }
+
   const revokeLink = (link) => auth.destroyLinkedSessions(String(link || '').slice(0, 200));
 
   const prune = () => db.run('DELETE FROM sso_tokens WHERE expires_at < ?', [nowIso()]);
 
-  return { putOrg, deleteOrg, putMember, deleteMember, signInLink, takeSignIn, revokeLink, prune, orgFor, memberFor };
+  return { putOrg, deleteOrg, putMember, deleteMember, signInLink, takeSignIn, revokeLink, prune, orgFor, memberFor, memberFiles };
 }

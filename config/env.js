@@ -51,7 +51,9 @@ export function loadConfig(env = process.env) {
     // address give a way back to it in the app's menu.
     provisionSecret: env.PROVISION_SECRET && env.PROVISION_SECRET.length >= 32 ? env.PROVISION_SECRET : '',
     externalLoginUrl: env.EXTERNAL_LOGIN_URL || '',
-    portal: { url: env.PORTAL_URL || '', name: env.PORTAL_NAME || '' },
+    // files: the portal keeps the users' files too (PORTAL_FILES=1): attachments
+    // can be saved there and its files linked in messages (routes/provision.js).
+    portal: { url: env.PORTAL_URL || '', name: env.PORTAL_NAME || '', files: env.PORTAL_FILES === '1' && Boolean(env.PORTAL_URL) },
 
     db: {
       driver: env.DB_DRIVER === 'rqlite' ? 'rqlite' : 'sqlite',

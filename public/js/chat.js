@@ -625,7 +625,44 @@ document.addEventListener('click', (e) => {
 function fileHtml(f) {
   const url = u(`${API}/files/${encodeURIComponent(f.id)}`);
   if (/^image\//.test(f.mime)) return `<a class="msg-image" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(f.name)}" loading="lazy"></a>`;
-  return `<a class="file-chip" href="${url}?download=1">${icon('file')}<span class="text-truncate">${esc(f.name)}</span><small>${fmtSize(f.size)}</small>${icon('download')}</a>`;
+  return `<a class="file-chip" href="${url}?download=1">${icon('file')}<span class="text-truncate">${esc(f.name)}</span><small>${fmtSize(f.size)}</small>${icon('download')}</a>${saveToPortal(f)}`;
+}
+
+// With a portal that keeps the users' files (boot.portalFiles): an
+// attachment can be copied there, and one of its files linked in a message.
+// The portal is on the same origin; its own session cookie goes with the call.
+const saveToPortal = (f) => (boot.portalFiles ? `<button class="btn btn-icon btn-sm file-save" type="button" data-action="portal-save" data-file="${esc(f.id)}" title="${esc(t('saveToFiles'))}">${icon('folder')}</button>` : '');
+async function portalCall(method, path, body) {
+  const res = await fetch(`${boot.portalFiles}${path}`, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw Object.assign(new Error(data?.error?.message || `HTTP ${res.status}`), { code: data?.error?.code, reason: data?.error?.details?.reason });
+  return data;
+}
+// A browser of the portal's folders: a click on a file gives it to onPick.
+function portalPicker(onPick) {
+  const body = '<div class="portal-files" data-list></div>';
+  openModal(`<div class="modal-header"><h2 class="modal-title h5">${esc(t('fromFiles'))}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="${esc(t('close'))}"></button></div><div class="modal-body">${body}</div>`, (root) => {
+    const list = $('[data-list]', root);
+    const show = async (folder = '') => {
+      list.innerHTML = `<p class="text-secondary small m-0">…</p>`;
+      try {
+        const data = await portalCall('GET', `api/drive/pick?folder=${encodeURIComponent(folder)}`);
+        const up = data.parent !== null && data.parent !== undefined ? `<button type="button" class="list-group-item list-group-item-action" data-folder="${esc(data.parent)}">‹ ${esc(data.name || '')}</button>` : '';
+        list.innerHTML = `<div class="list-group">${up}${data.items.map((i) => `<button type="button" class="list-group-item list-group-item-action d-flex gap-2 align-items-center" ${i.folder ? `data-folder="${esc(i.id)}"` : `data-pick="${esc(i.id)}"`}>${icon(i.folder ? 'folder' : 'file')}<span class="text-truncate flex-grow-1 text-start">${esc(i.name)}</span>${i.folder ? '' : `<small class="text-secondary">${fmtSize(i.size)}</small>`}</button>`).join('')}</div>${data.items.length ? '' : `<p class="text-secondary small mt-2 mb-0">${esc(t('filesEmpty'))}</p>`}`;
+        list.onclick = (e) => {
+          const b = e.target.closest('[data-folder], [data-pick]');
+          if (!b) return;
+          if (b.dataset.folder !== undefined) return show(b.dataset.folder);
+          const item = data.items.find((i) => i.id === b.dataset.pick);
+          closeModal();
+          onPick(item);
+        };
+      } catch (err) {
+        list.innerHTML = `<div class="alert alert-danger py-2 m-0">${esc(err.message)}</div>`;
+      }
+    };
+    show();
+  });
 }
 
 const fmtSize = (n) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -990,6 +1027,7 @@ function renderComposer(where) {
       <textarea rows="1" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" maxlength="10000"></textarea>
       <div class="composer-tools">
         <label class="btn btn-icon" title="${esc(t('attach'))}">${icon('paperclip')}<input type="file" multiple hidden data-file></label>
+        ${boot.portalFiles ? `<button class="btn btn-icon" type="button" data-action="portal-pick" title="${esc(t('fromFiles'))}">${icon('folder')}</button>` : ''}
         <button class="btn btn-icon" type="button" data-action="emoji-insert" title="${esc(t('emoji'))}">${icon('smile')}</button>
         <button class="btn btn-icon" type="button" data-action="mention-insert" title="${esc(t('mention'))}">@</button>
         <span class="composer-hint d-none d-md-inline">${esc(t('composerHint'))}</span>
@@ -1961,6 +1999,27 @@ document.addEventListener('click', async (e) => {
         toast(errorText(err), 'danger');
       }
       return;
+    }
+    case 'portal-save': {
+      e.preventDefault();
+      el.disabled = true;
+      try {
+        await portalCall('POST', `api/drive/chat-files/${encodeURIComponent(el.dataset.file)}/save`, {});
+        toast(t('savedToFiles'));
+      } catch (err) {
+        toast(err.reason === 'no_space' || err.code === 'quota_exceeded' ? t('filesNoSpace') : t('filesFailed'), 'danger');
+      }
+      el.disabled = false;
+      return;
+    }
+    case 'portal-pick': {
+      const ta = $('textarea', el.closest('form'));
+      return portalPicker((item) => {
+        const text = `${item.name} ${new URL(item.url, location.origin).href}`;
+        ta.setRangeText((ta.value && !/\s$/.test(ta.value.slice(0, ta.selectionStart)) ? ' ' : '') + text + ' ', ta.selectionStart, ta.selectionEnd, 'end');
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        ta.focus();
+      });
     }
     case 'emoji-insert': {
       const ta = $('textarea', el.closest('form'));

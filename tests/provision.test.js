@@ -124,3 +124,37 @@ describe('provisioning by another product', () => {
     assert.equal((await call('PUT', '/api/provision/orgs/company-1/members/user-ana', { email: 'ana@demo.example' })).status, 404);
   });
 });
+
+describe('a member\'s attachments, for the portal', () => {
+  let app;
+  const key = { Authorization: `Bearer ${KEY}` };
+  before(async () => {
+    app = await startApp({ PROVISION_SECRET: KEY, PORTAL_URL: '/', PORTAL_FILES: '1' });
+  });
+  after(() => app.stop());
+
+  test('listed and read only by who is in the conversation; gone with the message', async () => {
+    const put = (path, body) => fetch(`${app.base}${path}`, { method: 'PUT', headers: { ...key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    const { org } = await put('/api/provision/orgs/co', { name: 'Demo SRL' });
+    const ana = (await put('/api/provision/orgs/co/members/u-ana', { email: 'ana@demo.example', name: 'Ana' })).member;
+    const ion = (await put('/api/provision/orgs/co/members/u-ion', { email: 'ion@demo.example', name: 'Ion' })).member;
+    await put('/api/provision/orgs/co/members/u-dan', { email: 'dan@demo.example', name: 'Dan' });
+    const anaUser = await app.services.users.byId(ana.id);
+    const orgRow = await app.services.orgs.byId(org.id);
+    const dm = await app.services.chat.openDm(orgRow, anaUser, 'member', ion.id);
+    const upload = await app.services.files.upload(orgRow, anaUser, Object.assign((await import('node:stream')).Readable.from([Buffer.from('raport')]), { headers: { 'x-file-name': 'raport.txt' } }));
+    const sent = await app.services.chat.send(orgRow, anaUser, { conversationId: dm.id, body: 'vezi', attachmentIds: [upload.id], clientMessageId: 'client-msg-0001' });
+
+    const list = (user) => fetch(`${app.base}/api/provision/orgs/co/members/${user}/files`, { headers: key }).then((r) => r.json());
+    const mine = await list('u-ion');
+    assert.deepEqual(mine.files.map((f) => [f.name, f.size, f.conversation, f.uploader]), [['raport.txt', 6, 'Ana', 'Ana']]);
+    assert.deepEqual((await list('u-dan')).files, []);
+    const content = await fetch(`${app.base}/api/provision/orgs/co/members/u-ion/files/${upload.id}`, { headers: key });
+    assert.equal(await content.text(), 'raport');
+    assert.equal((await fetch(`${app.base}/api/provision/orgs/co/members/u-dan/files/${upload.id}`, { headers: key })).status, 404);
+    assert.equal((await fetch(`${app.base}/api/provision/orgs/co/members/u-ion/files`)).status, 401);
+
+    await app.db.run('UPDATE messages SET deleted_at = ? WHERE id = ?', [new Date().toISOString(), sent.message?.id || sent.id]);
+    assert.deepEqual((await list('u-ion')).files, []);
+  });
+});

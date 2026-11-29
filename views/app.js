@@ -31,6 +31,8 @@ export function chatView({ t, user, org, membership, orgs, config, isOperator })
     locale: t.locale,
     strings: t.client(),
     maxUploadMb: Math.round(config.maxUploadBytes / 1048576),
+    // The portal's file store, when it has one: its address (see public/js/chat.js).
+    portalFiles: config.portal.files ? config.portal.url.replace(/\/+$/, '') + '/' : '',
     // Web Push: the server's public key ('' when push is not configured).
     push: config.push.publicKey && config.push.privateKey ? config.push.publicKey : '',
     // This page's release (core/release.js): another one in the socket's

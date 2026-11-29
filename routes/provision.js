@@ -25,7 +25,7 @@ import { meetingMail } from './meetings.js';
 // cannot carry one per person).
 //
 // GET /sso/:token is the one-time link itself, opened by the browser.
-export function registerProvisionRoutes(router, { provision, auth, config, meetings, rooms, mailer, users, db, policies }) {
+export function registerProvisionRoutes(router, { provision, auth, config, meetings, rooms, mailer, users, db, policies, files }) {
   const { sendGuestInvites } = meetingMail({ mailer, config, users });
   const key = Buffer.from(config.provisionSecret || '');
 
@@ -57,6 +57,17 @@ export function registerProvisionRoutes(router, { provision, auth, config, meeti
   router.post('/api/provision/orgs/:org/members/:user/sign-in', requireKey, async (req, res) => {
     const body = await readJson(req);
     res.json(await provision.signInLink(req.params.org, req.params.user, { next: body.next, link: body.link }));
+  });
+
+  // The attachments a member can see, and one of them, for a portal that
+  // shows them among the user's files. Access is decided here, as for the
+  // member in the chat itself.
+  router.get('/api/provision/orgs/:org/members/:user/files', requireKey, async (req, res) => {
+    res.json({ files: await provision.memberFiles(req.params.org, req.params.user, { limit: req.query.limit }) });
+  });
+  router.get('/api/provision/orgs/:org/members/:user/files/:id', requireKey, async (req, res) => {
+    const { org, user } = await provision.memberFor(req.params.org, req.params.user);
+    await files.send(org, user, req.params.id, res, { download: true });
   });
 
   router.post('/api/provision/sessions/revoke', requireKey, async (req, res) => {
