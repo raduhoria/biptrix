@@ -65,6 +65,21 @@ export function loadConfig(env = process.env) {
     cluster: env.CLUSTER === '1' || env.DB_DRIVER === 'rqlite',
 
     filesDir: env.FILES_DIR || './data/files',
+    // Where attachment bytes are kept: under FILES_DIR on this node, or in an
+    // S3-compatible bucket shared by every node (core/storage.js). Uploads in
+    // progress are always written under FILES_DIR/.tmp first.
+    files: {
+      backend: env.FILES_BACKEND === 's3' ? 's3' : 'local',
+      s3: {
+        endpoint: env.S3_ENDPOINT || '',
+        region: env.S3_REGION || 'us-east-1',
+        bucket: env.S3_BUCKET || '',
+        accessKey: env.S3_ACCESS_KEY || '',
+        secretKey: env.S3_SECRET_KEY || '',
+        prefix: env.S3_PREFIX || '',
+        pathStyle: env.S3_PATH_STYLE === '1',
+      },
+    },
     maxUploadBytes: (Number(env.MAX_UPLOAD_MB) || 25) * 1024 * 1024,
     avScanCmd: env.AV_SCAN_CMD || '',
 

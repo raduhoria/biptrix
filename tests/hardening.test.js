@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { newId, nowIso } from '../core/util.js';
@@ -338,7 +338,8 @@ describe('uploads', () => {
       app.db.batch = realBatch;
     }
     const dir = path.join(app.config.filesDir, org.id);
-    const stored = readdirSync(dir).filter((f) => !f.startsWith('.'));
+    // The organization's folder appears with its first stored file.
+    const stored = existsSync(dir) ? readdirSync(dir).filter((f) => !f.startsWith('.')) : [];
     assert.deepEqual(stored, []);
     assert.deepEqual(readdirSync(path.join(app.config.filesDir, '.tmp')), []);
 

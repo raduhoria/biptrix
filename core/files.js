@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, readdir, rename, stat, unlink } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
+import { createStorage } from './storage.js';
 import { appError, newId, nowIso } from './util.js';
 
 // MIME allowlist by extension; the stored type comes from this table, never
@@ -34,13 +35,15 @@ function cleanName(name) {
   return (base || 'file').slice(0, 180);
 }
 
-// createFiles: attachments are written under FILES_DIR/<org>/<opaque id>
-// (outside the webroot, no extension, never executed), registered in the
+// createFiles: attachments are stored as <org>/<opaque id> (outside the
+// webroot, no extension, never executed) under FILES_DIR or in a bucket
+// (core/storage.js), registered in the
 // attachments table and linked to a message by chat.send. Downloads check
 // conversation membership on every request (spec §7.3, §15).
 export function createFiles({ db, config, policies }) {
   const root = path.resolve(config.filesDir);
   const tmpDir = path.join(root, '.tmp');
+  const storage = createStorage(config);
 
   function avScan(file) {
     if (!config.avScanCmd) return Promise.resolve();
@@ -76,11 +79,9 @@ export function createFiles({ db, config, policies }) {
 
     const id = newId();
     const key = `${org.id}/${id}`;
-    const target = path.join(root, key);
     // Uploads in progress live in one directory, so bytes left by a crash
     // are found without walking every organization (pruneOrphans).
     const temp = path.join(tmpDir, id);
-    await mkdir(path.dirname(target), { recursive: true });
     await mkdir(tmpDir, { recursive: true });
     const hash = createHash('sha256');
     let size = 0;
@@ -108,11 +109,12 @@ export function createFiles({ db, config, policies }) {
       const magic = MAGIC[mime];
       if (magic && !magic.every((b, i) => head[i] === b)) throw appError('invalid', 'File content does not match its type', { reason: 'type' });
       await avScan(temp);
+      const sha256 = hash.digest('hex');
       // Atomic quota check across nodes: the row is only inserted if it
       // still fits; otherwise the upload is refused.
       const fits = `(SELECT COALESCE(SUM(size), 0) FROM attachments WHERE org_id = ?) + ? <= (SELECT storage_quota_mb * 1048576 FROM organizations WHERE id = ?)`;
       const [inserted] = await db.batch([
-        [`INSERT INTO attachments (id, org_id, uploader_id, name, mime, size, sha256, storage_key, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${fits}`, [id, org.id, user.id, name, mime, size, hash.digest('hex'), key, nowIso(), org.id, size, org.id]],
+        [`INSERT INTO attachments (id, org_id, uploader_id, name, mime, size, sha256, storage_key, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${fits}`, [id, org.id, user.id, name, mime, size, sha256, key, nowIso(), org.id, size, org.id]],
         [
           `INSERT INTO usage_counters (org_id, period, metric, value) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM attachments WHERE id = ?)
            ON CONFLICT(org_id, period, metric) DO UPDATE SET value = value + excluded.value`,
@@ -121,7 +123,7 @@ export function createFiles({ db, config, policies }) {
       ]);
       if (!inserted.changes) throw appError('quota_exceeded', 'Storage quota reached', { reason: 'storage' });
       try {
-        await rename(temp, target);
+        await storage.put(key, temp, { size, sha256 });
       } catch (err) {
         await db.run('DELETE FROM attachments WHERE id = ?', [id]).catch(() => {});
         throw err;
@@ -146,9 +148,8 @@ export function createFiles({ db, config, policies }) {
       [fileId, org.id, user.id, user.id]
     );
     if (!file) throw appError('not_found', 'File not found');
-    const full = path.resolve(root, file.storage_key);
-    if (!full.startsWith(root + path.sep)) throw appError('forbidden', 'Bad storage key');
-    await stat(full);
+    const content = await storage.open(file.storage_key);
+    if (!content) throw appError('not_found', 'File not found');
     const inline = !download && INLINE.has(file.mime);
     res.setHeader('Content-Type', file.mime);
     res.setHeader('Content-Length', file.size);
@@ -156,7 +157,7 @@ export function createFiles({ db, config, policies }) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    await pipeline(createReadStream(full), res);
+    await pipeline(content, res);
   }
 
   // Uploads never attached to a message are dropped after a day (their bytes
@@ -173,18 +174,12 @@ export function createFiles({ db, config, policies }) {
   }
 
   // Deletion queue (file_deletions, filled by a trigger on attachments):
-  // unlink the bytes, then clear the entry. A failed unlink other than
-  // "already gone" stays queued for the next run.
+  // remove the bytes, then clear the entry. A removal that failed for another
+  // reason than "already gone" stays queued for the next run.
   async function processDeletions() {
     const rows = await db.all('SELECT storage_key FROM file_deletions ORDER BY created_at LIMIT 1000');
     for (const { storage_key: key } of rows) {
-      const full = path.resolve(root, key);
-      if (!full.startsWith(root + path.sep)) continue;
-      try {
-        await unlink(full);
-      } catch (err) {
-        if (err.code !== 'ENOENT') continue;
-      }
+      if (!(await storage.remove(key))) continue;
       await db.run('DELETE FROM file_deletions WHERE storage_key = ?', [key]);
     }
     return rows.length;
