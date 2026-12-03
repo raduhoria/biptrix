@@ -230,6 +230,10 @@ export function registerAuthRoutes(router, { auth, users, orgs, mailer, config, 
         ['UPDATE email_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL', [at, row.id]],
       ]);
       if (!changed.changes) return gone();
+      // Whoever reset it read the account's mail: the wrong guesses before
+      // (theirs, most likely) no longer lock them out of the new password.
+      const owner = await users.byId(row.user_id);
+      if (owner) await auth.clearFailures(`acct:${owner.email}`);
       realtime.disconnectUser(row.user_id);
       res.redirect('/login?notice=passwordReset');
     } catch (err) {
